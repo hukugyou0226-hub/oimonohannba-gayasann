@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>おいものハンバーガーやさん</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3e8d2;--fg:#1c1626;--card:#fff8e8;--acc:#b5532f}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font-family:'DotGothic16',system-ui,sans-serif}
+#app{max-width:420px;margin:0 auto;padding:10px 12px 24px;box-sizing:border-box;text-align:center}
+h1{font-size:26px;margin:16px 0 4px;letter-spacing:1px;color:var(--acc);text-shadow:2px 2px 0 #fff}
+.sub{font-size:13px;opacity:.8;margin-bottom:12px;line-height:1.7}
+.btn{border:3px solid #1c1626;border-radius:10px;background:var(--card);color:#1c1626;font-family:inherit;font-size:17px;touch-action:manipulation;cursor:pointer;padding:10px 22px;margin:4px}
+.btn:active{transform:translateY(2px)}
+.big{font-size:20px;padding:12px 32px}
+canvas{width:100%;max-width:380px;height:auto;image-rendering:pixelated;border:3px solid #1c1626;border-radius:8px;background:#5c4033;display:block;margin:6px auto}
+.box{background:var(--card);border:3px solid #1c1626;border-radius:12px;padding:12px;margin:10px 0}
+.hi{font-size:13px;color:var(--acc);margin:6px 0}
+.res{font-size:16px;min-height:24px;margin:6px 0}
+.ctrl{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ctrl .btn{font-size:15px;padding:10px 16px;min-width:70px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'oimo_burger_hi_v1';
+let hi = 0;
+try { hi = +localStorage.getItem(KEY) || 0 } catch(e){}
+
+let ac = null;
+const tone = (f,d,t) => {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = t || 'square'; o.frequency.value = f; g.gain.value = .05;
+    o.connect(g); g.connect(ac.destination);
+    o.start(); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d);
+    o.stop(ac.currentTime + d);
+  } catch(e){}
+};
+const sfx = n => ({
+  click: () => tone(660,.06),
+  get:  () => tone(520,.07),
+  ok:   () => { tone(660,.1); setTimeout(()=>tone(880,.12),80) },
+  ng:   () => tone(220,.15),
+  go:   () => tone(990,.25)
+}[n] || (()=>0))();
+
+function spr(rows, pal, s) {
+  const c = document.createElement('canvas');
+  c.width = rows[0].length * s; c.height = rows.length * s;
+  const g = c.getContext('2d');
+  rows.forEach((r,y) => [...r].forEach((ch,x) => {
+    if (pal[ch]) { g.fillStyle = pal[ch]; g.fillRect(x*s, y*s, s, s); }
+  }));
+  return c;
+}
+
+const BASE = ["................","VV..KKKKKKKK..VV","VVVKBBBBBBBBKVVV","vvKBBBBBBBBBBKvv","vKBBBSBBBBSBBBKv","BKBBSSBBBBSSBBKB","BKBSSSSSSSSSSBKB","BKBSKWSSSSKWSBKB","BKBSKKSSSSKKSBKB",".KBPPSSMMSSPPBK.","..KBSSSSSSSSBK..","...KRRGGGGRRK...","..KJKTTRRTTKJK..","...KQQQQQQQQK...","..KQQQWQQWQQQK..","....KXK..KSK...."];
+const PAL = {K:'#2a2030',B:'#c6bfc3',S:'#ffe3d0',W:'#fff',R:'#2a2030',P:'#ffb0b8',M:'#e8527a',G:'#b58aff',T:'#fff',Q:'#f2cf5a',V:'#8f4de6',v:'#5b2aa8',J:'#8f55e8',X:'#4a4650',D:'#6b5a5a'};
+const ARC = [[7,4,'S'],[7,5,'K'],[7,10,'K'],[7,11,'S'],[8,4,'K'],[8,5,'S'],[8,10,'S'],[8,11,'K']];
+const FACE = {
+  n: [],
+  hold: ARC,
+  happy: ARC.concat([[9,6,'M'],[9,9,'M'],[10,7,'M'],[10,8,'M']]),
+  worry: [[10,6,'M'],[10,9,'M']]
+};
+const KP = '#1a1208';
+const CH = [null,
+  {n:'みずいろむすめ', pal:{K:'#2a2030',H:'#8fd8f5',S:'#ffe3d0',E:'#6b6468',W:'#fff',P:'#ffb0b8',M:'#e8527a',C:'#2a2030',J:'#8f55e8',j:'#f0d060',T:'#fff',Y:'#f2cf5a',X:'#4a4650',Z:'#fff'},
+   rows:[".......KK.......","....KKHHHHKK....","...KHHHHHHHHK...","..KHHHHHHHHHHK..",".KHHHHHHHHHHHHK.",".KHHHHHHHHHHHHK.",".KHHSSSSSSSSHHK.",".KHSEESSSSEESHK.",".KHSEWSSSSWESHK.",".KHPPSSMMSSPPHK.","..KHSSSSSSSSHK..","...KKCCCCCCKK...","..KJJTTTTTTJJK..","..KjjTSSSSTjjK..","...KYYYYYYYYK...","...KXXK..KZZK..."]},
+  {n:'うさぎむすめ', pal:{K:KP,B:'#f4eef8',S:'#ffd9b8',W:'#fff',R:'#ff9a3c',E:'#ffb3d0',P:'#ff9fb8',M:'#d8506e',G:'#7ed957',T:'#ffd6e6',Q:'#c7a8ff'},
+   rows:["...KK......KK...","..KEEK....KEEK..","..KEEKKKKKKEEK..","..KBBBBBBBBBBK..",".KBBBSBBBBSBBBK.",".KBBSSBBBBSSBBK.",".KBSSSSSSSSSSBK.",".KBSKWSSSSKWSBK.",".KBSKKSSSSKKSBK.",".KBPPSSMMSSPPBK.","..KBSSSSSSSSBK..","...KRRGGGGRRK...","..KSKTTRRTTKSK..","...KQQQQQQQQK...","..KQQQWQQWQQQK..","....KSK..KSK...."]},
+  {n:'きつねむすめ', pal:{K:KP,B:'#e8832b',O:'#e8832b',S:'#ffd9b8',W:'#fff',R:'#c94a2a',E:'#fff0d8',M:'#d8506e',G:'#ffe27a',T:'#ffd6a8',Q:'#8fe0b0'},
+   rows:[".KK..........KK.",".KEK........KEK.",".KEEKKKKKKKKEEK.","..KBBBBBBBBBBK..",".KBBBSBBBBSBBBK.",".KBBSSBBBBSSBBK.",".KBSSSSSSSSSSBK.",".KBSKWSSSSKWSBK.",".KBSKKSSSSKKSBK.",".KBWWSSMMSSWWBK.","..KBSSSSSSSSBK..","...KRRGGGGRRK.K.","..KSKTTRRTTKSKOK","...KQQQQQQQQKOOK","..KQQQWQQWQQQKWK","....KSK..KSK...."]}
+];
+
+const imgC = {};
+function img(v, m) {
+  const k = v + m;
+  if (!imgC[k]) {
+    const c = CH[v];
+    const r = (v ? c.rows : BASE).map(s => s.split(''));
+    (v ? [] : FACE[m] || []).forEach(([y,x,ch]) => r[y][x] = ch);
+    imgC[k] = spr(r.map(a => a.join('')), v ? c.pal : PAL, 2);
+  }
+  return imgC[k];
+}
+const nm = i => i ? CH[i].n : 'おいも';
+
+// アイテム定義
+const IT_PAL = {K:'#2a2030',Y:'#e8a838',y:'#f7cf6a',f:'#fff3c4',G:'#6cc04a',C:'#ffd23c',R:'#7a3b1e',T:'#e0452f',F:'#ffd23c',L:'#fff08a',X:'#d8302f',W:'#fff',B:'#5b9bd5',b:'#8fc4f0',S:'#e8527a',I:'#dfe8f0'};
+const IT_ROWS = {
+  B:["...KKKK...","..KyyfyK..",".KyYfYYYK.",".KYYYYYYK.","KGGGGGGGGK","KCCCCCCCCK","KRRRRRRRRK","KTTTTTTTTK",".KYYYYYYK.","..KKKKKK.."],
+  F:["..K.K.K...",".KLKLKLK..",".KFLFLFFK.",".KFFFFFFK.","KKKKKKKKKK","KXXXWWXXXK",".KXXWWXXK.",".KXXXXXXK.",".KXXXXXXK.","..KKKKKK.."],
+  D:[".....KSK..","....KSK...",".KKKKSKKK.","KIIIIIIIIK",".KBBBBBBK.",".KBbBBBBK.",".KBWWWWBK.","..KBBBBK..","..KBBBBK..","...KKKK..."]
+};
+const ITEMS = [
+  {id:'B', name:'バーガー'},
+  {id:'F', name:'フライ'},
+  {id:'D', name:'ドリンク'}
+];
+ITEMS.forEach(it => it.img = spr(IT_ROWS[it.id], IT_PAL, 2));
+
+const app = $('app');
+let offKey = () => {};
+
+function title() {
+  offKey();
+  app.innerHTML = `
+    <h1>おいもの<br>ハンバーガーやさん</h1>
+    <div class="sub">注文を うけて 材料を とりにいき<br>お客さんに わたそう！</div>
+    <canvas id="tc" width="216" height="80"></canvas>
+    <div class="box" style="font-size:13px;line-height:1.8">
+      ←→で移動 →「とる」→「わたす」<br>まちがえたら「もどす」<br>
+      60びょうで たくさん とどけよう！
+    </div>
+    <div class="hi">ハイスコア: ${hi ? hi + 'てん' : 'まだ ありません'}</div>
+    <button class="btn big" id="go">スタート!</button>
+  `;
+  const g = $('tc').getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.fillStyle = '#5c4033'; g.fillRect(0,0,216,80);
+  g.fillStyle = '#8b5a2b'; g.fillRect(0,50,216,30);
+  // おいもとお客さんたち
+  g.drawImage(img(0,'happy'), 20, 28);
+  g.drawImage(img(1,'n'), 80, 28);
+  g.drawImage(img(2,'n'), 130, 28);
+  g.drawImage(img(3,'n'), 175, 28);
+  $('go').onclick = () => { sfx('click'); play(); };
+}
+
+function play() {
+  offKey();
+  app.innerHTML = `
+    <div style="font-size:15px;margin-bottom:2px">おいものハンバーガーやさん</div>
+    <canvas id="cv" width="240" height="200"></canvas>
+    <div class="res" id="info">じゅんびちゅう…</div>
+    <div class="ctrl">
+      <button class="btn" id="left">←</button>
+      <button class="btn" id="right">→</button>
+    </div>
+    <div class="ctrl">
+      <button class="btn" id="take">とる</button>
+      <button class="btn" id="give">わたす</button>
+      <button class="btn" id="undo">もどす</button>
+    </div>
+    <button class="btn" id="quit" style="font-size:12px;padding:6px 14px;margin-top:8px">やめる</button>
+  `;
+
+  const cv = $('cv'), g = cv.getContext('2d');
+  g.imageSmoothingEnabled = false;
+
+  // ゲーム状態
+  let playerX = 100;
+  let tray = [];           // 持っているアイテムID配列
+  let face = 'n';
+  let score = 0;
+  let timeLeft = 60;
+  let order = null;        // {cust:1-3, items:['B','F'], time:0}
+  let orderTimer = 0;
+  let state = 'ready';     // ready, play, over
+  let raf = 0, last = 0;
+  let msg = '';
+  let msgTimer = 0;
+  let moveDir = 0;
+
+  // ステーション位置
+  const stations = [
+    {x: 8,   item: 'B'},
+    {x: 56,  item: 'F'},
+    {x: 104, item: 'D'}
+  ];
+  const custX = 174;
+
+  function newOrder() {
+    const cust = 1 + Math.floor(Math.random() * 3);
+    const n = 1 + Math.floor(Math.random() * 3); // 1〜3個
+    const pool = ['B','F','D'];
+    const items = [];
+    for (let i=0;i<n;i++) {
+      const idx = Math.floor(Math.random()*pool.length);
+      items.push(pool[idx]);
+    }
+    order = {cust, items, born: performance.now()};
+    orderTimer = 12 + n * 3; // 余裕時間
+  }
+
+  function draw() {
+    // 背景
+    g.fillStyle = '#5c4033'; g.fillRect(0,0,240,200);
+    // 床
+    g.fillStyle = '#8b5a2b'; g.fillRect(0,140,240,60);
+    // カウンター
+    g.fillStyle = '#d4a574'; g.fillRect(0,120,240,22);
+    g.fillStyle = '#b8956a'; g.fillRect(0,120,240,4);
+
+    // ざいりょうだな（左）
+    stations.forEach(s => {
+      const cx = s.x + 16;
+      g.fillStyle = '#3d2914';
+      g.fillRect(cx-18, 90, 36, 33);
+      g.fillStyle = '#5a3d20';
+      g.fillRect(cx-18, 90, 36, 3);
+      g.drawImage(ITEMS.find(i=>i.id===s.item).img, cx-10, 96);
+    });
+
+    // わたすばしょ（右・カウンター上）
+    g.fillStyle = '#fff8e8';
+    g.fillRect(158, 122, 64, 14);
+    g.fillStyle = '#b5532f';
+    g.font = '9px sans-serif';
+    g.textAlign = 'center';
+    g.fillText('わたすばしょ', 190, 132);
+
+    // お客さんまど（右）
+    g.fillStyle = '#6b4c2a';
+    g.fillRect(144, 8, 92, 86);
+    g.fillStyle = '#fff8e8';
+    g.fillRect(148, 12, 84, 78);
+
+    if (order) {
+      g.drawImage(img(order.cust, 'n'), 174, 16);
+      // 注文ふきだし
+      g.fillStyle = '#1c1626';
+      g.fillRect(150, 52, 80, 34);
+      g.fillStyle = '#fff';
+      g.fillRect(152, 54, 76, 30);
+      const n = order.items.length, w = n*22-2, x0 = Math.round(190 - w/2);
+      order.items.forEach((id,k) => g.drawImage(ITEMS.find(i=>i.id===id).img, x0+k*22, 59));
+    }
+
+    // プレイヤー
+    const py = 145;
+    const bounce = (state==='play' && moveDir) ? Math.sin(performance.now()/80)*1.5 : 0;
+    g.drawImage(img(0, face), playerX, py + bounce);
+
+    // トレイ表示（プレイヤーの上）
+    if (tray.length) {
+      const n = tray.length, w = n*22-2;
+      const x0 = Math.max(6, Math.min(240-w-6, Math.round(playerX+16-w/2)));
+      g.fillStyle = 'rgba(255,248,232,0.9)';
+      g.fillRect(x0-3, py-27, w+6, 24);
+      tray.forEach((id,k) => g.drawImage(ITEMS.find(i=>i.id===id).img, x0+k*22, py-25));
+    }
+
+    // UI
+    g.fillStyle = '#fff8e8';
+    g.fillRect(4, 4, 70, 28);
+    g.fillStyle = '#1c1626';
+    g.font = '11px sans-serif';
+    g.textAlign = 'left';
+    g.fillText('スコア ' + score, 8, 16);
+    g.fillText('のこり ' + Math.ceil(timeLeft) + 'びょう', 8, 28);
+
+    if (msg && msgTimer > 0) {
+      g.fillStyle = 'rgba(0,0,0,0.75)';
+      g.fillRect(20, 177, 200, 20);
+      g.fillStyle = '#fff';
+      g.font = '12px sans-serif';
+      g.textAlign = 'center';
+      g.fillText(msg, 120, 191);
+    }
+  }
+
+  function tryAction(mode) {
+    if (state !== 'play') return;
+
+    if (mode === 'undo') {
+      if (tray.length) {
+        tray.pop();
+        face = tray.length ? 'hold' : 'n';
+        msg = 'もどした'; msgTimer = 0.7; sfx('click');
+      } else {
+        msg = 'もどすものが ないよ'; msgTimer = 0.8; sfx('ng');
+      }
+      return;
+    }
+
+    if (mode === 'give') {
+      if (!order || Math.abs(playerX - custX) >= 28) {
+        msg = 'おきゃくさんの まえで わたそう'; msgTimer = 1.0; sfx('ng');
+        return;
+      }
+      if (!tray.length) {
+        msg = 'なにも もってないよ'; msgTimer = 0.9; sfx('ng');
+        return;
+      }
+      const sortedTray = [...tray].sort().join('');
+      const sortedOrder = [...order.items].sort().join('');
+      if (sortedTray === sortedOrder && tray.length === order.items.length) {
+        // 成功
+        const base = order.items.length * 15;
+        const bonus = Math.max(0, Math.floor(orderTimer * 2));
+        const add = base + bonus;
+        score += add;
+        msg = `+${add}てん！`;
+        msgTimer = 1.2;
+        sfx('ok');
+        face = 'happy';
+        tray = [];
+        order = null;
+        setTimeout(() => { if (state==='play') newOrder(); }, 600);
+        return;
+      } else if (tray.length) {
+        msg = 'ちがうよ！ もどすで なおそう';
+        msgTimer = 1.0;
+        sfx('ng');
+        face = 'worry';
+        return;
+      }
+    }
+
+    // ステーションから取る
+    for (const s of stations) {
+      if (Math.abs(playerX - s.x) < 26) {
+        if (tray.length >= 3) {
+          msg = 'トレイがいっぱい！';
+          msgTimer = 0.9;
+          sfx('ng');
+          return;
+        }
+        tray.push(s.item);
+        face = 'hold';
+        sfx('get');
+        msg = ITEMS.find(i=>i.id===s.item).name + ' とった！';
+        msgTimer = 0.7;
+        return;
+      }
+    }
+    msg = 'ざいりょうの まえで とろう'; msgTimer = 1.0; sfx('ng');
+  }
+
+  function loop(t) {
+    if (!last) last = t;
+    const dt = Math.min(0.05, (t - last) / 1000);
+    last = t;
+
+    if (state === 'ready') {
+      // カウントダウン的にすぐ開始
+      state = 'play';
+      newOrder();
+      sfx('go');
+      $('info').textContent = 'はしれ！ 材料をとって わたせ！';
+    }
+
+    if (state === 'play') {
+      // 移動
+      playerX += moveDir * 110 * dt;
+      playerX = Math.max(8, Math.min(208, playerX));
+
+      // 時間
+      timeLeft -= dt;
+      if (order) orderTimer -= dt;
+
+      if (msgTimer > 0) msgTimer -= dt;
+      else { msg = ''; face = tray.length ? 'hold' : 'n'; }
+
+      if (timeLeft <= 0) {
+        state = 'over';
+        sfx(score > hi ? 'ok' : 'click');
+        setTimeout(end, 800);
+      }
+    }
+
+    draw();
+    raf = requestAnimationFrame(loop);
+  }
+
+  function end() {
+    cancelAnimationFrame(raf);
+    offKey();
+    let newHi = false;
+    if (score > hi) {
+      hi = score;
+      newHi = true;
+      try { localStorage.setItem(KEY, String(hi)); } catch(e){}
+    }
+    app.innerHTML = `
+      <h1 style="font-size:22px">おいものハンバーガーやさん</h1>
+      <div class="box">
+        <div style="font-size:20px;margin-bottom:8px">${score >= 80 ? '🥇 すごい！' : score >= 40 ? '🥈 よくがんばった！' : '🥉 おつかれさま！'}</div>
+        <div class="res">スコア ${score}てん</div>
+        <div class="hi">ハイスコア: ${hi}てん ${newHi ? '（更新！）' : ''}</div>
+      </div>
+      <button class="btn" id="again">もういちど</button>
+      <button class="btn" id="home">タイトルへ</button>
+    `;
+    $('again').onclick = () => { sfx('click'); play(); };
+    $('home').onclick = title;
+  }
+
+  // 入力
+  const key = e => {
+    if (e.repeat) return;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') { moveDir = -1; e.preventDefault(); }
+    if (e.code === 'ArrowRight'|| e.code === 'KeyD') { moveDir = 1;  e.preventDefault(); }
+    if (e.code === 'Space' || e.code === 'KeyZ') { e.preventDefault(); tryAction('take'); }
+    if (e.code === 'Enter' || e.code === 'KeyX') { e.preventDefault(); tryAction('give'); }
+    if (e.code === 'Backspace' || e.code === 'KeyC') { e.preventDefault(); tryAction('undo'); }
+  };
+  const keyup = e => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyD') moveDir = 0;
+  };
+  document.addEventListener('keydown', key);
+  document.addEventListener('keyup', keyup);
+
+  // ボタン
+  const leftBtn = $('left'), rightBtn = $('right');
+  leftBtn.addEventListener('pointerdown', e => { e.preventDefault(); moveDir = -1; });
+  rightBtn.addEventListener('pointerdown', e => { e.preventDefault(); moveDir = 1; });
+  const stopMove = () => moveDir = 0;
+  leftBtn.addEventListener('pointerup', stopMove);
+  leftBtn.addEventListener('pointerleave', stopMove);
+  rightBtn.addEventListener('pointerup', stopMove);
+  rightBtn.addEventListener('pointerleave', stopMove);
+  $('take').addEventListener('pointerdown', e => { e.preventDefault(); tryAction('take'); });
+  $('give').addEventListener('pointerdown', e => { e.preventDefault(); tryAction('give'); });
+  $('undo').addEventListener('pointerdown', e => { e.preventDefault(); tryAction('undo'); });
+
+  $('quit').onclick = () => { offKey(); title(); };
+
+  offKey = () => {
+    cancelAnimationFrame(raf);
+    document.removeEventListener('keydown', key);
+    document.removeEventListener('keyup', keyup);
+  };
+
+  raf = requestAnimationFrame(loop);
+}
+
+title();
+</script>
+</body>
+</html>
